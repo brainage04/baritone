@@ -21,6 +21,9 @@ import baritone.Baritone;
 import baritone.pathing.movement.MovementHelper;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.accessor.IBlockStateFlags;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.InfestedBlock;
@@ -69,6 +72,9 @@ public class PrecomputedData {
     private final boolean allowWalkOnBottomSlab;
     private final List<Block> blocksToAvoid;
     private final List<Block> blocksToDisallowBreaking;
+    // canWalkOn reads BlockTags.CLIMBABLE (through MovementHelper.isClimbable), and a server or data pack can change the
+    // tag while the settings stay the same
+    private final ClimbableTag climbableTag = new ClimbableTag();
 
     private static volatile PrecomputedData shared;
 
@@ -79,6 +85,38 @@ public class PrecomputedData {
         this.allowWalkOnBottomSlab = Baritone.settings().allowWalkOnBottomSlab.value;
         this.blocksToAvoid = new ArrayList<>(Baritone.settings().blocksToAvoid.value);
         this.blocksToDisallowBreaking = new ArrayList<>(Baritone.settings().blocksToDisallowBreaking.value);
+    }
+
+    /**
+     * The members of {@link BlockTags#CLIMBABLE} at the time a table was built.
+     */
+    static final class ClimbableTag {
+        private final Block[] members;
+
+        ClimbableTag() {
+            HolderSet.Named<Block> tag = current();
+            members = new Block[tag == null ? 0 : tag.size()];
+            for (int i = 0; i < members.length; i++) {
+                members[i] = tag.get(i).value();
+            }
+        }
+
+        private static HolderSet.Named<Block> current() {
+            return BuiltInRegistries.BLOCK.get(BlockTags.CLIMBABLE).orElse(null);
+        }
+
+        boolean isCurrent() {
+            HolderSet.Named<Block> tag = current();
+            if ((tag == null ? 0 : tag.size()) != members.length) {
+                return false;
+            }
+            for (int i = 0; i < members.length; i++) {
+                if (tag.get(i).value() != members[i]) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     // stone is still stone next search. we used to throw the whole table away every tick and
@@ -98,7 +136,8 @@ public class PrecomputedData {
                 && assumeWalkOnLava == Baritone.settings().assumeWalkOnLava.value
                 && allowWalkOnBottomSlab == Baritone.settings().allowWalkOnBottomSlab.value
                 && blocksToAvoid.equals(Baritone.settings().blocksToAvoid.value)
-                && blocksToDisallowBreaking.equals(Baritone.settings().blocksToDisallowBreaking.value);
+                && blocksToDisallowBreaking.equals(Baritone.settings().blocksToDisallowBreaking.value)
+                && climbableTag.isCurrent();
     }
 
     private int fillData(int id, BlockState state) {
